@@ -22,13 +22,12 @@ Rank 17 of 24 in the binning Software Ranking, feed of 2026-11-11.
 
 *Figure 1. How PebbleBin works. Steps of the default run in the benchmark, summarised by an LLM from the benchmarked source, each anchored to code lines. Tags name the ontology slot. ◆ step uses a method outside the reference library (figure 2).*
 
-The implementation reads FASTA sequences and a depth table, transforms 136 canonical tetranucleotide counts with pseudocounts, centred log ratios and PCA, and combines them with standardised log mean depths.
-BAMs and depth-variance columns are unused.
-By default, longest-first seeds of at least 2.5 kb grow bins from contigs of at least 1.5 kb through four centroid updates using diagonal variances estimated from the seed's nearest neighbors and held fixed, length-dependent noise and a 0.99 chi-square cutoff.
-Bins must reach 150 kb.
-Up to three rounds merge mutual-best centroid candidates, then remaining contigs can join nearby bins under a 0.999 cutoff.
-The TSV lists assigned contigs and bin identifiers.
-If clustering raises an exception, all nonempty contigs receive one bin.
+- Leave BAMs and depth-variance columns unused
+- Transform 136 canonical tetranucleotide counts with pseudocounts, centred log ratios and PCA
+- Grow bins from contigs of at least 1.5 kb using seeds of at least 2.5 kb and a 0.99 chi-square cutoff by default
+- Merge mutual-best centroids in up to three rounds
+- Recruit remaining contigs under a 0.999 cutoff
+- Write TSV bins of at least 150 kb, falling back to one bin of all nonempty contigs if clustering raises an exception
 
 ## Design compared with established tools
 

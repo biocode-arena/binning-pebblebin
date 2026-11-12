@@ -58,7 +58,7 @@
 </g>
 <g data-stage="depth_features">
 <rect x="16" y="567" width="316" height="89" fill="#ffffff" stroke="#c3ccd2" rx="6" stroke-dasharray="4 3"/>
-<text x="28" y="586.96" font-size="11" fill="#56657a" font-weight="600">Coverage features · If &gt;1 valid depths</text>
+<text x="28" y="586.96" font-size="11" fill="#56657a" font-weight="600">Coverage features · If &gt;1 valid row</text>
 <text x="28" y="609.04" font-size="14" fill="#202c3a" font-weight="600">Standardize log depth</text>
 <text x="28" y="629.32" font-size="12" fill="#56657a">Log(max(mean,0)+0.5); standardize each</text>
 <text x="28" y="644.32" font-size="12" fill="#56657a">sample and divide by √samples.</text>

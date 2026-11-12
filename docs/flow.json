@@ -236,7 +236,7 @@
       "methods": [
         "coverage_features/absolute_depth/log_mean"
       ],
-      "condition": "If >1 valid depths",
+      "condition": "If >1 valid row",
       "drops": null,
       "reads": [],
       "evidence": [
