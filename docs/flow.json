@@ -1,0 +1,782 @@
+{
+  "schema_version": "toolrepo-flow/1",
+  "tool": "PebbleBin",
+  "category": "binning",
+  "source": {
+    "files": [
+      "binner.py",
+      "run.sh"
+    ]
+  },
+  "author": {
+    "model": "gpt-6-astra",
+    "date": "2026-11-11"
+  },
+  "inputs": [
+    {
+      "id": "contigs",
+      "label": "Contigs",
+      "format": "FASTA",
+      "read": true
+    },
+    {
+      "id": "depth",
+      "label": "Depth table",
+      "format": "means and variances",
+      "read": true
+    },
+    {
+      "id": "bams",
+      "label": "BAM manifest",
+      "format": "text",
+      "read": false
+    }
+  ],
+  "outputs": [
+    {
+      "id": "bins",
+      "label": "Contig bins",
+      "format": "contig and bin TSV"
+    }
+  ],
+  "stages": [
+    {
+      "id": "read",
+      "title": "Read contigs and depth",
+      "detail": "Align sequence names with sample mean depths; ignore variance columns.",
+      "methods": [],
+      "condition": null,
+      "drops": null,
+      "reads": [
+        "contigs",
+        "depth"
+      ],
+      "evidence": [
+        {
+          "file": "binner.py",
+          "lines": [
+            457,
+            457
+          ],
+          "snippet": "names, lens, counts = read_fasta(contigs)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            461,
+            461
+          ],
+          "snippet": "total, means = read_depth(depth, names)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            121,
+            121
+          ],
+          "snippet": "sample_idx = [i for i, h in enumerate(cols)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            122,
+            122
+          ],
+          "snippet": "if i >= 3 and not h.endswith(\"-var\")]"
+        },
+        {
+          "file": "run.sh",
+          "lines": [
+            4,
+            4
+          ],
+          "snippet": "exec python3 -I \"$DIR/binner.py\" \"$@\""
+        }
+      ]
+    },
+    {
+      "id": "composition",
+      "title": "Encode four-mer composition",
+      "detail": "Count 136 canonical four-mers; add 1 and center log frequencies.",
+      "methods": [
+        "composition_features/kmer_profile/tetranucleotide"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "binner.py",
+          "lines": [
+            74,
+            74
+          ],
+          "snippet": "_LUT = np.array([_classes[min(k, _rc4(k))] for k in range(256)] + [N_TNF], np.int64)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            87,
+            87
+          ],
+          "snippet": "return np.bincount(_LUT[idx], minlength=N_TNF + 1)[:N_TNF].astype(np.float64)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            155,
+            155
+          ],
+          "snippet": "freq = (counts + 1.0) / (counts + 1.0).sum(1, keepdims=True)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            157,
+            157
+          ],
+          "snippet": "clr -= clr.mean(1, keepdims=True)"
+        }
+      ]
+    },
+    {
+      "id": "project",
+      "title": "Project composition with PCA",
+      "detail": "PCA: target 97 % variance, 5–30 PCs as available; scale to unit variance.",
+      "methods": [
+        "composition_features/linear_transform/pca"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "binner.py",
+          "lines": [
+            158,
+            158
+          ],
+          "snippet": "mu = clr.mean(0)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            161,
+            161
+          ],
+          "snippet": "_u, s, vt = np.linalg.svd(cen, full_matrices=False)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            167,
+            167
+          ],
+          "snippet": "m = int(np.searchsorted(frac, P[\"pc_var\"]) + 1)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            168,
+            168
+          ],
+          "snippet": "m = int(min(max(m, 5), P[\"max_pcs\"], len(ev)))"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            171,
+            171
+          ],
+          "snippet": "scale_c = np.sqrt(P[\"w_comp\"] / max(raw_var.sum(), 1e-300))"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            172,
+            172
+          ],
+          "snippet": "Xc = (cen @ pcs.T) * scale_c"
+        }
+      ]
+    },
+    {
+      "id": "comp_noise",
+      "title": "Model composition noise",
+      "detail": "Set variance to 136/max(length,1) × squared PCA block scale.",
+      "methods": [
+        "noise_model/composition_uncertainty/length_dependent_variance"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "binner.py",
+          "lines": [
+            174,
+            174
+          ],
+          "snippet": "noise_c_base = (N_TNF / np.maximum(lens, 1.0))[:, None] * (scale_c ** 2) * P[\"noise_comp\"]"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            175,
+            175
+          ],
+          "snippet": "Nc = np.repeat(noise_c_base, m, axis=1)"
+        }
+      ]
+    },
+    {
+      "id": "depth_features",
+      "title": "Standardize log depth",
+      "detail": "Log(max(mean,0)+0.5); standardize each sample and divide by √samples.",
+      "methods": [
+        "coverage_features/absolute_depth/log_mean"
+      ],
+      "condition": "If >1 valid depths",
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "binner.py",
+          "lines": [
+            179,
+            179
+          ],
+          "snippet": "have = np.all(np.isfinite(means), 1) & np.isfinite(total) & (np.nan_to_num(total) > 0)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            182,
+            182
+          ],
+          "snippet": "if have.sum() > 1:"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            183,
+            183
+          ],
+          "snippet": "L = np.log(np.maximum(means[have], 0.0) + 0.5)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            187,
+            187
+          ],
+          "snippet": "z = (L - mu_d) / sd_d"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            188,
+            188
+          ],
+          "snippet": "scale_d = np.sqrt(P[\"w_depth\"] / k)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            189,
+            189
+          ],
+          "snippet": "Xd[have] = z * scale_d"
+        }
+      ]
+    },
+    {
+      "id": "depth_noise",
+      "title": "Model depth noise",
+      "detail": "Use variance 1000/(max(length,1) × samples); use 1e9 for missing or insufficient valid depth.",
+      "methods": [
+        "noise_model/depth_uncertainty/sampling_error_of_mean"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "binner.py",
+          "lines": [
+            181,
+            181
+          ],
+          "snippet": "Nd = np.full((n, k), 1e9)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            182,
+            182
+          ],
+          "snippet": "if have.sum() > 1:"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            190,
+            190
+          ],
+          "snippet": "base = (REF_LEN / np.maximum(lens[have], 1.0)) * (scale_d ** 2) * P[\"noise_depth\"]"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            191,
+            191
+          ],
+          "snippet": "Nd[have] = base[:, None]"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            193,
+            193
+          ],
+          "snippet": "N = np.hstack([Nc, Nd])"
+        }
+      ]
+    },
+    {
+      "id": "seed",
+      "title": "Initialize seed neighbourhoods",
+      "detail": "Seeds ≥2,500 bp; members ≥1,500 bp; KD-tree: 8 neighbours, 60,000 candidates.",
+      "methods": [],
+      "condition": "If contigs ≥2,500 bp",
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "binner.py",
+          "lines": [
+            221,
+            221
+          ],
+          "snippet": "eligible = np.flatnonzero(lens >= P[\"member_min\"])"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            224,
+            224
+          ],
+          "snippet": "tree = cKDTree(X[eligible])"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            227,
+            227
+          ],
+          "snippet": "order = eligible[np.argsort(-lens[eligible], kind=\"stable\")]"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            231,
+            231
+          ],
+          "snippet": "if lens[s] < P[\"seed_min\"]:"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            235,
+            235
+          ],
+          "snippet": "_dd, nb = tree.query(X[s], k=k_nn)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            238,
+            238
+          ],
+          "snippet": "if nb.size < P[\"k_min\"]:"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            241,
+            241
+          ],
+          "snippet": "_dd, cand_pos = tree.query(X[s], k=k_cand)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            245,
+            245
+          ],
+          "snippet": "mu = (X[nb] * w0[:, None]).sum(0) / w0.sum()"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            247,
+            247
+          ],
+          "snippet": "var = np.maximum(var, v_floor)"
+        }
+      ]
+    },
+    {
+      "id": "grow",
+      "title": "Grow bins by centroid distance",
+      "detail": "Use Σ deviation²/(fixed variance+noise) < χ²₀.₉₉; 4 centroid updates; retain bins ≥150 kb.",
+      "methods": [
+        "distance/noise_normalised_statistic/variance_weighted_sum"
+      ],
+      "condition": "If ≥5 free neighbours",
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "binner.py",
+          "lines": [
+            217,
+            217
+          ],
+          "snippet": "T = chi2_thresh(P[\"p_in\"], int((X.var(0) > 1e-12).sum()))"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            250,
+            250
+          ],
+          "snippet": "for _ in range(P[\"n_iter\"]):"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            251,
+            251
+          ],
+          "snippet": "d2 = (((X[free] - mu) ** 2) / (var + N[free])).sum(1)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            252,
+            252
+          ],
+          "snippet": "mem = free[d2 < T]"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            256,
+            256
+          ],
+          "snippet": "mu = (X[mem] * w[:, None]).sum(0) / w.sum()"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            257,
+            257
+          ],
+          "snippet": "if mem.size == 0 or lens[mem].sum() < P[\"min_bin_bp\"]:"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            261,
+            261
+          ],
+          "snippet": "assigned[mem] = bid"
+        }
+      ]
+    },
+    {
+      "id": "merge",
+      "title": "Merge reciprocal best bins",
+      "detail": "Merge mutual best pairs among 8 nearby bins using pooled variance and χ²₀.₉₉.",
+      "methods": [
+        "refinement/merge/statistical_merge_test"
+      ],
+      "condition": "If ≥2 bins",
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "binner.py",
+          "lines": [
+            353,
+            353
+          ],
+          "snippet": "T = chi2_thresh(P[\"merge_p\"], int((X.var(0) > 1e-12).sum()))"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            355,
+            355
+          ],
+          "snippet": "for _round in range(P[\"merge_rounds\"]):"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            360,
+            360
+          ],
+          "snippet": "mus, vars_ = bin_stats(X, N, lens, assigned, nb)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            371,
+            371
+          ],
+          "snippet": "kq = min(P[\"merge_knn\"] + 1, nb)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            381,
+            381
+          ],
+          "snippet": "pv = 0.5 * (vars_[a] + vars_[b])"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            382,
+            382
+          ],
+          "snippet": "dd = float(((mus[a] - mus[b]) ** 2 / pv).sum())"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            385,
+            385
+          ],
+          "snippet": "if P[\"merge_mode\"] == \"centroid\":"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            386,
+            386
+          ],
+          "snippet": "scored.append((-dd, a, b))"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            415,
+            415
+          ],
+          "snippet": "if best.get(y, (None, None))[1] == x and x < y:"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            416,
+            416
+          ],
+          "snippet": "parent[find(y)] = find(x)"
+        }
+      ]
+    },
+    {
+      "id": "recruit",
+      "title": "Recruit unassigned contigs",
+      "detail": "In one pass, test 10 bins at any length; noise-adjusted distance < χ²₀.₉₉₉.",
+      "methods": [
+        "refinement/recruitment/centroid_assignment"
+      ],
+      "condition": "If bins and leftovers",
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "binner.py",
+          "lines": [
+            299,
+            299
+          ],
+          "snippet": "mus, vars_ = bin_stats(X, N, lens, assigned, nb)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            301,
+            301
+          ],
+          "snippet": "T = chi2_thresh(P[\"p_loose\"], int((X.var(0) > 1e-12).sum()))"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            302,
+            302
+          ],
+          "snippet": "free = np.flatnonzero(assigned < 0)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            310,
+            310
+          ],
+          "snippet": "kq = min(P[\"leftover_knn\"], cids.size)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            321,
+            321
+          ],
+          "snippet": "d2 = ((diff ** 2) / (vars_[c] + N[f][:, None, :])).sum(2)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            322,
+            322
+          ],
+          "snippet": "j = np.argmin(d2, axis=1)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            326,
+            326
+          ],
+          "snippet": "assigned[free[ok]] = arg[ok]"
+        }
+      ]
+    },
+    {
+      "id": "write",
+      "title": "Write contig assignments",
+      "detail": "Write assigned contigs; on clustering error, put nonempty contigs in one bin.",
+      "methods": [],
+      "condition": null,
+      "drops": "contigs still unassigned",
+      "reads": [],
+      "evidence": [
+        {
+          "file": "binner.py",
+          "lines": [
+            446,
+            446
+          ],
+          "snippet": "for name, b in zip(names, assigned):"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            448,
+            448
+          ],
+          "snippet": "fh.write(f\"{name}\\tbin_{int(b) + 1}\\n\")"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            449,
+            449
+          ],
+          "snippet": "os.replace(tmp, path)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            463,
+            463
+          ],
+          "snippet": "assigned = cluster(names, lens, counts, total, means)"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            464,
+            464
+          ],
+          "snippet": "except Exception:"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            468,
+            468
+          ],
+          "snippet": "assigned[lens >= 1.0] = 0"
+        },
+        {
+          "file": "binner.py",
+          "lines": [
+            469,
+            469
+          ],
+          "snippet": "write_out(out, names, assigned)"
+        }
+      ]
+    }
+  ],
+  "rows": [
+    [
+      "read"
+    ],
+    [
+      "composition"
+    ],
+    [
+      "project"
+    ],
+    [
+      "comp_noise"
+    ],
+    [
+      "depth_features"
+    ],
+    [
+      "depth_noise"
+    ],
+    [
+      "seed"
+    ],
+    [
+      "grow"
+    ],
+    [
+      "merge"
+    ],
+    [
+      "recruit"
+    ],
+    [
+      "write"
+    ]
+  ],
+  "loops": [
+    {
+      "first_row": 6,
+      "last_row": 7,
+      "label": "For each free seed, longest first"
+    },
+    {
+      "first_row": 8,
+      "last_row": 8,
+      "label": "Up to 3 rounds"
+    }
+  ],
+  "bypass": [
+    {
+      "from": "depth_noise",
+      "to": "recruit",
+      "label": "<1,500 bp"
+    }
+  ]
+}
